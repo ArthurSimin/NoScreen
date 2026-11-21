@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=NoScreen
+Comment=Use an Android phone as a second display
+Exec=noscreen
+Icon=io.noscreen.Host
+Terminal=false
+Categories=Utility;
+StartupWMClass=io.noscreen.Host

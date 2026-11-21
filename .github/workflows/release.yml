@@ -1,0 +1,91 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }}
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up stable Rust
+        run: rustup update stable && rustup default stable
+      - name: Build and smoke-test the host
+        run: |
+          bash -n install.sh
+          bash install.sh --source --prefix "$RUNNER_TEMP/noscreen-check"
+          "$RUNNER_TEMP/noscreen-check/bin/noscreen" --help
+          for element in pipewiresrc ximagesrc x264enc h264parse; do
+            gst-inspect-1.0 "$element" >/dev/null
+          done
+          gst-inspect-1.0 avdec_h264 >/dev/null || gst-inspect-1.0 openh264dec >/dev/null
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+          XDG_DATA_HOME: ${{ runner.temp }}/noscreen-check/share
+      - name: Package the host
+        run: |
+          target=$(rustc -vV | awk '$1 == "host:" { print $2 }')
+          bash packaging/package-linux.sh "${{ matrix.arch }}" "target/$target/release/noscreen" dist
+      - uses: actions/upload-artifact@v6
+        with:
+          name: noscreen-linux-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: linux
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: noscreen-linux-*
+          merge-multiple: true
+          path: dist
+      - name: Package sources and generate checksums
+        run: |
+          git archive --prefix=NoScreen-source/ -o dist/NoScreen-source.tar.gz HEAD
+          install -m 0755 install.sh dist/install.sh
+          cd dist
+          sha256sum install.sh NoScreen-*.tar.gz > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Publish release and assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if draft=$(gh release view "$TAG" --json isDraft --jq '.isDraft' 2>/dev/null); then
+            if [[ $draft != true ]]; then
+              printf 'Release %s is already published.\n' "$TAG"
+              exit 0
+            fi
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --verify-tag --draft --generate-notes
+          fi
+          if [[ $TAG == *-* ]]; then
+            gh release edit "$TAG" --draft=false --prerelease
+          else
+            gh release edit "$TAG" --draft=false --latest
+          fi

@@ -1,0 +1,39 @@
+[package]
+name = "noscreen"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.88"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:gpui"]
+
+[dependencies]
+anyhow = "1"
+ashpd = { version = "0.11", default-features = false, features = ["async-std"] }
+async-io = "2"
+futures-lite = "2"
+base64 = "0.22"
+getrandom = "0.3"
+gpui = { version = "0.2.2", optional = true }
+gst = { package = "gstreamer", version = "0.24" }
+gst-app = { package = "gstreamer-app", version = "0.24" }
+libc = "0.2"
+mdns-sd = "0.22"
+tempfile = "3"
+ctrlc = { version = "3.5", features = ["termination"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }
+socket2 = "0.6"
+sha2 = "0.10"
+subtle = "2.6"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+x11rb = { version = "0.13", features = ["randr", "xtest"] }
+wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+lto = "thin"
