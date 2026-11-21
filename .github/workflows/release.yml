@@ -5,12 +5,17 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to build and publish (leave blank for a build only)'
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
 
 jobs:
   linux:
@@ -23,12 +28,25 @@ jobs:
           - arch: aarch64
             runner: ubuntu-22.04-arm
     runs-on: ${{ matrix.runner }}
+    # The hosted Jammy images carry a libunwind package that conflicts with GStreamer's dev package.
+    container: ubuntu:22.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
     steps:
+      - name: Set up Git and stable Rust
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git
+          curl -fsSL https://sh.rustup.rs -o "$RUNNER_TEMP/rustup.sh"
+          sh "$RUNNER_TEMP/rustup.sh" -y --no-modify-path --profile minimal
+          printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v6
-      - name: Set up stable Rust
-        run: rustup update stable && rustup default stable
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
       - name: Build and smoke-test the host
         run: |
+          export XDG_DATA_HOME="$RUNNER_TEMP/noscreen-check/share"
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target"
           bash -n install.sh
           bash install.sh --source --prefix "$RUNNER_TEMP/noscreen-check"
           "$RUNNER_TEMP/noscreen-check/bin/noscreen" --help
@@ -36,9 +54,6 @@ jobs:
             gst-inspect-1.0 "$element" >/dev/null
           done
           gst-inspect-1.0 avdec_h264 >/dev/null || gst-inspect-1.0 openh264dec >/dev/null
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
-          XDG_DATA_HOME: ${{ runner.temp }}/noscreen-check/share
       - name: Package the host
         run: |
           target=$(rustc -vV | awk '$1 == "host:" { print $2 }')
@@ -51,13 +66,15 @@ jobs:
 
   release:
     name: Publish GitHub release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: inputs.tag != '' || startsWith(github.ref, 'refs/tags/v')
     needs: linux
     runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
       - uses: actions/download-artifact@v7
         with:
           pattern: noscreen-linux-*
@@ -73,8 +90,12 @@ jobs:
       - name: Publish release and assets
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          if [[ ! $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9._-]+)?$ ]]; then
+            printf 'Invalid release tag %s. Use a tag such as v0.2.0.\n' "$TAG" >&2
+            exit 1
+          fi
           if draft=$(gh release view "$TAG" --json isDraft --jq '.isDraft' 2>/dev/null); then
             if [[ $draft != true ]]; then
               printf 'Release %s is already published.\n' "$TAG"
