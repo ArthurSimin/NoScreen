@@ -1,6 +1,8 @@
 name: Windows
 
 on:
+  push:
+    branches: [windows-port]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -57,6 +59,8 @@ jobs:
           }
       - name: Run tests
         run: cargo +stable-x86_64-pc-windows-msvc test --locked --target x86_64-pc-windows-msvc
+      - name: Encode a test frame
+        run: cargo +stable-x86_64-pc-windows-msvc test --locked --target x86_64-pc-windows-msvc gst_h264_pipeline_encodes_a_frame -- --ignored
       - name: Build release executable
         run: cargo +stable-x86_64-pc-windows-msvc build --release --locked --target x86_64-pc-windows-msvc --bin noscreen
       - name: Package and smoke-test the portable app
