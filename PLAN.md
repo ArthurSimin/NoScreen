@@ -4,4 +4,6 @@
 - [x] Add Windows capture and remote input.
 - [x] Add fullscreen, receiver sizing, and notebook pairing guidance.
 - [x] Add Android gesture tips.
-- [ ] Verify both platforms and package the release.
+- [x] Verify Linux tests, hardware encoding, and encrypted notebook playback.
+- [x] Cross-check the Windows Rust core and build the signed Android APK.
+- [ ] Pass native Windows CI and produce the portable ZIP.

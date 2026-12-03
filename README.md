@@ -62,4 +62,4 @@ cargo test --locked
 
 See [Windows setup](WINDOWS.md) for the portable host and receiver. Windows Extend shares an active second output, including an output provided by a separately installed virtual display driver.
 
-On a spare notebook, open **Nearby PCs** and pair with the host over Wi-Fi or Ethernet. Enable **Start fullscreen** to use the entire display. On Android, open **Gesture tips** from the home screen or session settings.
+On a spare notebook, open **Nearby PCs** and pair with the host over Wi-Fi or Ethernet. Enable **Full screen on connect** to use the entire display. On Android, open **Gesture tips** from the home screen or session settings.
