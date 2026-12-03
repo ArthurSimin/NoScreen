@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use noscreen::{
-    capture::{Mode, NATIVE, PROFILES, Profile, is_wayland, supports_extension},
+    capture::{Mode, NATIVE, PROFILES, Profile, platform_name, supports_extension},
     host::{Event, Session, Stats, Transport},
     identity::Identity,
     wire::{Format, Pairing},
@@ -365,7 +365,11 @@ impl Dashboard {
             )
             .child(label(
                 if !self.can_extend {
-                    "Extend needs a configured RandR output."
+                    if cfg!(windows) {
+                        "Enable a second output in Windows Display Settings."
+                    } else {
+                        "Extend needs a configured RandR output."
+                    }
                 } else if self.profile == NATIVE {
                     "Receiver aspect ratio · up to 60 fps"
                 } else {
@@ -641,11 +645,7 @@ impl Render for Dashboard {
                             .border_1()
                             .border_color(rgb(EDGE))
                             .bg(rgb(PANEL))
-                            .child(label(
-                                if is_wayland() { "Wayland" } else { "X11" },
-                                12.,
-                                MUTED,
-                            )),
+                            .child(label(platform_name(), 12., MUTED)),
                     ),
             )
             .when(self.show_nearby, |root| {
@@ -700,7 +700,7 @@ impl Render for Dashboard {
                                                 .font_weight(gpui::FontWeight::SEMIBOLD),
                                         )
                                         .child(label(
-                                            "Use your phone as an extra display for Linux.",
+                                            "Use a phone or another computer as an extra display.",
                                             15.,
                                             0xc2cbe7,
                                         )),

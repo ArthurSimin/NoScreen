@@ -64,10 +64,16 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
+  windows:
+    name: Windows
+    uses: ./.github/workflows/windows.yml
+    with:
+      ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
   release:
     name: Publish GitHub release
     if: inputs.tag != '' || startsWith(github.ref, 'refs/tags/v')
-    needs: linux
+    needs: [linux, windows]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -77,7 +83,7 @@ jobs:
           ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
       - uses: actions/download-artifact@v7
         with:
-          pattern: noscreen-linux-*
+          pattern: noscreen-*
           merge-multiple: true
           path: dist
       - name: Package sources and generate checksums
@@ -85,7 +91,7 @@ jobs:
           git archive --prefix=NoScreen-source/ -o dist/NoScreen-source.tar.gz HEAD
           install -m 0755 install.sh dist/install.sh
           cd dist
-          sha256sum install.sh NoScreen-*.tar.gz > SHA256SUMS
+          sha256sum install.sh NoScreen-*.tar.gz NoScreen-windows-x86_64.zip > SHA256SUMS
           sha256sum -c SHA256SUMS
       - name: Publish release and assets
         env:

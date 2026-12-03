@@ -1,3 +1,6 @@
+#[cfg(target_os = "linux")]
+mod x11;
+
 use std::{
     fs,
     io::{ErrorKind, Read, Write},
@@ -33,6 +36,25 @@ pub enum Event {
     Ended(Option<String>),
 }
 
+#[derive(Clone, Copy)]
+pub struct ViewOptions {
+    pub panel: Format,
+    pub fullscreen: bool,
+}
+
+impl Default for ViewOptions {
+    fn default() -> Self {
+        Self {
+            panel: Format {
+                width: 1600,
+                height: 900,
+                fps: 60,
+            },
+            fullscreen: false,
+        }
+    }
+}
+
 #[derive(Default)]
 struct State {
     stop: AtomicBool,
@@ -46,11 +68,15 @@ pub struct Viewer {
 
 impl Viewer {
     pub fn start(pairing: Pairing) -> Self {
+        Self::start_with_options(pairing, ViewOptions::default())
+    }
+
+    pub fn start_with_options(pairing: Pairing, options: ViewOptions) -> Self {
         let state = Arc::new(State::default());
         let worker = Arc::clone(&state);
         let (send, events) = mpsc::channel();
         thread::spawn(move || {
-            let result = view(pairing, &worker, &send);
+            let result = view(pairing, options, &worker, &send);
             let error = if worker.stop.load(Ordering::Acquire) {
                 None
             } else {
@@ -77,7 +103,12 @@ impl Drop for Viewer {
     }
 }
 
-fn view(pairing: Pairing, state: &State, events: &Sender<Event>) -> Result<()> {
+fn view(
+    pairing: Pairing,
+    options: ViewOptions,
+    state: &State,
+    events: &Sender<Event>,
+) -> Result<()> {
     let tcp = TcpStream::connect_timeout(&pairing.address, Duration::from_secs(4))
         .context("Connect to the paired desktop")?;
     tcp.set_nodelay(true)?;
@@ -100,12 +131,8 @@ fn view(pairing: Pairing, state: &State, events: &Sender<Event>) -> Result<()> {
         .with_no_client_auth();
     let client = ClientConnection::new(Arc::new(config), ServerName::try_from("noscreen.local")?)?;
     let mut stream = StreamOwned::new(client, tcp);
-    let panel = Format {
-        width: 1600,
-        height: 900,
-        fps: 60,
-    };
-    stream.write_all(&panel.video_request(&pairing.token, false))?;
+    let portrait = options.panel.height > options.panel.width;
+    stream.write_all(&options.panel.video_request(&pairing.token, portrait))?;
     stream.flush()?;
     let mut header = [0; 26];
     stream
@@ -120,9 +147,15 @@ fn view(pairing: Pairing, state: &State, events: &Sender<Event>) -> Result<()> {
         .sock
         .set_read_timeout(Some(Duration::from_secs(12)))?;
     gst::init()?;
-    let mut playback = Playback::start()?;
+    let mut playback = Playback::start(options.fullscreen)?;
     events.send(Event::Connected(format))?;
     while !state.stop.load(Ordering::Acquire) {
+        #[cfg(target_os = "linux")]
+        if let Some(window) = &playback.x11_window
+            && window.closed()?
+        {
+            return Ok(());
+        }
         while let Some(message) = playback.bus.pop() {
             match message.view() {
                 gst::MessageView::Error(error) => {
@@ -145,7 +178,7 @@ fn view(pairing: Pairing, state: &State, events: &Sender<Event>) -> Result<()> {
             }
             Ok(VideoPacket::Format(format)) => {
                 drop(playback);
-                playback = Playback::start()?;
+                playback = Playback::start(options.fullscreen)?;
                 events.send(Event::Connected(format))?;
             }
             Err(error)
@@ -166,14 +199,41 @@ struct Playback {
     pipeline: gst::Pipeline,
     source: gst_app::AppSrc,
     bus: gst::Bus,
+    #[cfg(target_os = "linux")]
+    x11_window: Option<x11::FullscreenWindow>,
 }
 
 impl Playback {
-    fn start() -> Result<Self> {
-        let pipeline = gst::parse::launch(
-            "appsrc name=stream is-live=true format=time ! video/x-h264,stream-format=byte-stream,alignment=au             ! h264parse ! decodebin ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream             ! videoconvert ! autovideosink sync=false",
-        ).context("Create the Linux video receiver")?
+    fn start(fullscreen: bool) -> Result<Self> {
+        #[cfg(windows)]
+        let sink = format!("d3d11videosink fullscreen-toggle-mode=6 fullscreen={fullscreen}");
+        #[cfg(target_os = "linux")]
+        let (sink, x11_window) = if fullscreen && !crate::capture::is_wayland() {
+            (
+                "videoconvert ! ximagesink name=screen",
+                Some(x11::FullscreenWindow::open()?),
+            )
+        } else if fullscreen && gst::ElementFactory::find("waylandsink").is_some() {
+            ("videoconvert ! waylandsink fullscreen=true", None)
+        } else {
+            ("videoconvert ! autovideosink", None)
+        };
+        let pipeline = gst::parse::launch(&format!(
+            "appsrc name=stream is-live=true format=time ! video/x-h264,stream-format=byte-stream,alignment=au             ! h264parse ! decodebin ! queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream             ! {sink} sync=false"
+        )).context("Create the desktop video receiver. Check the GStreamer H.264 decoder and video output")?
             .downcast::<gst::Pipeline>().map_err(|_| anyhow::anyhow!("Invalid playback pipeline"))?;
+        #[cfg(target_os = "linux")]
+        if let Some(window) = &x11_window {
+            use gst_video::prelude::VideoOverlayExtManual;
+            let overlay = pipeline
+                .by_name("screen")
+                .and_then(|sink| sink.dynamic_cast::<gst_video::VideoOverlay>().ok())
+                .context("The X11 video sink does not provide a window overlay")?;
+            // The X11 window outlives the pipeline and the live video sink.
+            unsafe {
+                overlay.set_window_handle(window.handle());
+            }
+        }
         let source = pipeline
             .by_name("stream")
             .unwrap()
@@ -184,6 +244,8 @@ impl Playback {
             pipeline,
             source,
             bus,
+            #[cfg(target_os = "linux")]
+            x11_window,
         };
         playback.pipeline.set_state(gst::State::Playing)?;
         Ok(playback)
@@ -248,6 +310,7 @@ impl ServerCertVerifier for Pin {
 pub struct Preferences {
     pub preferred: Option<Pairing>,
     pub auto_connect: bool,
+    pub fullscreen: bool,
 }
 
 impl Preferences {
@@ -260,9 +323,12 @@ impl Preferences {
             .and_then(|link| link.trim().parse().ok());
         let auto_connect = fs::read_to_string(directory.join("viewer-auto"))
             .is_ok_and(|value| value.trim() == "on");
+        let fullscreen = fs::read_to_string(directory.join("viewer-fullscreen"))
+            .is_ok_and(|value| value.trim() == "on");
         Self {
             preferred,
             auto_connect,
+            fullscreen,
         }
     }
 
@@ -272,6 +338,10 @@ impl Preferences {
         fs::write(
             directory.join("viewer-auto"),
             if self.auto_connect { "on" } else { "off" },
+        )?;
+        fs::write(
+            directory.join("viewer-fullscreen"),
+            if self.fullscreen { "on" } else { "off" },
         )?;
         let path = directory.join("viewer-pairing");
         if let Some(pairing) = self.preferred {

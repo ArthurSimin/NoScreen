@@ -261,35 +261,11 @@ struct Remote {
 impl Host<'_> {
     fn stream(&self, mut stream: Tls, panel: Format, phone_portrait: bool) -> Result<()> {
         let mode = self.options.mode;
-        let stop = &self.state.stop;
         let rotatable = mode == Mode::Extend && capture::can_rotate_plasma();
         let portrait = rotatable && phone_portrait;
         let mut profile = self.options.profile.negotiate(panel);
         profile.format = profile.format.oriented(portrait);
-        let (capture, input) = if self.options.control
-            && mode != Mode::Test
-            && capture::is_wayland()
-            && !capture::plasma_available()
-        {
-            let (input, fd, node) = Input::start_portal(mode, stop)?;
-            (Capture::start_remote(fd, node, profile, stop)?, Some(input))
-        } else {
-            let capture = Capture::start(mode, profile, stop)?;
-            let input = if self.options.control && mode != Mode::Test {
-                match Input::new(mode) {
-                    Ok(input) => Some(input),
-                    Err(error) => {
-                        self.events.send(Event::Note(format!(
-                            "Remote control is unavailable: {error:#}"
-                        )))?;
-                        None
-                    }
-                }
-            } else {
-                None
-            };
-            (capture, input)
-        };
+        let (capture, input) = self.start_media(profile)?;
         let remote = Remote {
             stop: AtomicBool::new(false),
             orientation: AtomicBool::new(portrait),
@@ -313,6 +289,36 @@ impl Host<'_> {
             let _ = control.join();
             result
         })
+    }
+
+    fn start_media(&self, profile: Profile) -> Result<(Capture, Option<Input>)> {
+        let mode = self.options.mode;
+        let stop = &self.state.stop;
+        #[cfg(target_os = "linux")]
+        if self.options.control
+            && mode != Mode::Test
+            && capture::is_wayland()
+            && !capture::plasma_available()
+        {
+            let (input, fd, node) = Input::start_portal(mode, stop)?;
+            return Ok((Capture::start_remote(fd, node, profile, stop)?, Some(input)));
+        }
+
+        let capture = Capture::start(mode, profile, stop)?;
+        let input = if self.options.control && mode != Mode::Test {
+            match Input::new(mode) {
+                Ok(input) => Some(input),
+                Err(error) => {
+                    self.events.send(Event::Note(format!(
+                        "Remote control is unavailable: {error:#}"
+                    )))?;
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        Ok((capture, input))
     }
 
     fn video(

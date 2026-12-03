@@ -66,6 +66,7 @@ public final class MainActivity extends Activity {
     private EditText linkField;
     private AlertDialog settingsDialog;
     private AlertDialog choiceDialog;
+    private AlertDialog tipsDialog;
     private boolean foreground;
     private boolean suppressAutoConnect;
     private String attemptedEndpoint = "";
@@ -167,6 +168,7 @@ public final class MainActivity extends Activity {
         settingsButton.setOnClickListener(view -> showSettings());
         header.addView(settingsButton, new LinearLayout.LayoutParams(-2, dp(44)));
         add(content, header, 0);
+        addGestureTipsButton(content, 12);
 
         TextView nearby = text("Nearby computers", 18, TEXT);
         nearby.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -268,7 +270,7 @@ public final class MainActivity extends Activity {
     }
 
     private void maybeAutoConnect() {
-        if (!foreground || session != null || settingsDialog != null || suppressAutoConnect
+        if (!foreground || session != null || settingsDialog != null || tipsDialog != null || suppressAutoConnect
                 || !settings.getBoolean(AUTO, true)) return;
         for (HostDiscovery.Host host : discovery.hosts.values()) {
             if (!host.fingerprint.equals(pairedHosts.preferred())) continue;
@@ -461,6 +463,7 @@ public final class MainActivity extends Activity {
         content.setPadding(dp(20), dp(8), dp(20), dp(16));
         scroll.addView(content);
 
+        addGestureTipsButton(content, 0);
         settingToggle(content, "Connect automatically", AUTO, true);
         settingChoice(content, "Display orientation", ORIENTATION, 0,
                 "Automatic", "Portrait", "Landscape");
@@ -469,11 +472,7 @@ public final class MainActivity extends Activity {
         settingToggle(content, "Touch control", TOUCH, true);
         settingChoice(content, "Touch mode", TOUCHPAD, 0, "Direct touch", "Touchpad");
         if (settings.getBoolean(TOUCHPAD, false)) {
-            add(content, text("Move with one finger. Hold to drag. Tap or scroll with two fingers.", 13, MUTED), 5);
             settingChoice(content, "Touchpad pointer speed", POINTER_SPEED, 1, "Slow", "Normal", "Fast");
-        } else {
-            add(content, text("Tap or drag with one finger. Tap with two fingers to right-click, or swipe to scroll.",
-                    13, MUTED), 5);
         }
         settingToggle(content, "External mouse", MOUSE, true);
         settingToggle(content, "External keyboard", KEYBOARD, true);
@@ -506,6 +505,70 @@ public final class MainActivity extends Activity {
             else maybeAutoConnect();
         });
         settingsDialog.show();
+    }
+
+    private void addGestureTipsButton(LinearLayout content, int topMargin) {
+        Button tips = button("Gesture tips", BUTTON, TEXT);
+        tips.setMinHeight(dp(48));
+        tips.setOnClickListener(view -> showGestureTips());
+        add(content, tips, topMargin);
+    }
+
+    private void showGestureTips() {
+        if (tipsDialog != null) return;
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout tips = column();
+        tips.setPadding(dp(20), dp(6), dp(20), dp(18));
+        scroll.addView(tips);
+
+        int fingers = SETTINGS_FINGERS[option(SETTINGS_GESTURE, 0, SETTINGS_FINGERS.length)];
+        String settingsGesture = fingers == 0 ? "Use Android Back while viewing the desktop."
+                : "Tap with " + (fingers == 3 ? "three" : "four")
+                + " fingers at once, then lift them. Android Back also opens settings.";
+        addTip(tips, "Open settings", settingsGesture);
+
+        boolean touchpad = settings.getBoolean(TOUCHPAD, false);
+        boolean touchEnabled = settings.getBoolean(TOUCH, true);
+        if (!touchEnabled) {
+            addTip(tips, "Touch control is off", "Enable Touch control in NoScreen settings to use your "
+                    + "fingers as a mouse.");
+        }
+        addTip(tips, touchEnabled && !touchpad ? "Direct touch · current mode" : "Direct touch",
+                "Tap a spot on the desktop to left-click. To drag an item, touch it and slide one finger.");
+        addTip(tips, touchEnabled && touchpad ? "Touchpad · current mode" : "Touchpad",
+                "Slide one finger to move the pointer. Tap to left-click. Hold a finger still until the "
+                        + "click starts, then slide to drag. You can also double-tap and keep the second tap held.");
+        addTip(tips, "Right-click and scroll", "In either touch mode, tap with two fingers to right-click. "
+                + "Slide two fingers together to scroll vertically or horizontally.");
+        addTip(tips, "Mouse and keyboard", "Connect a Bluetooth or USB mouse or keyboard to Android. "
+                + "Leave External mouse and External keyboard enabled in NoScreen settings to pass "
+                + "clicks, the scroll wheel, and keystrokes to a computer that allows remote control.");
+        int lead = renderLead();
+        addTip(tips, lead == 0 ? "Frame buffering · off" : "Frame buffering · " + lead + " ms",
+                "Choose Off for the quickest response. Try 8 ms or 16 ms if video looks uneven.");
+
+        tipsDialog = new AlertDialog.Builder(this).setTitle("Gesture tips").setView(scroll)
+                .setPositiveButton("Done", null).create();
+        tipsDialog.setOnDismissListener(dialog -> {
+            if (tipsDialog != dialog) return;
+            tipsDialog = null;
+            if (session == null) maybeAutoConnect();
+        });
+        tipsDialog.show();
+    }
+
+    private void addTip(LinearLayout tips, String title, String body) {
+        LinearLayout card = column();
+        card.setBackground(rounded(PANEL));
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        TextView heading = text(title, 15, TEXT);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        TextView description = text(body, 14, MUTED);
+        description.setLineSpacing(dp(2), 1f);
+        add(card, heading, 0);
+        add(card, description, 5);
+        add(tips, card, 8);
     }
 
     private void settingToggle(LinearLayout content, String label, String key, boolean fallback) {
@@ -597,6 +660,11 @@ public final class MainActivity extends Activity {
         if (previous != null) {
             if (previous.controls != null) previous.controls.reset();
             if (previous.receiver != null) previous.receiver.close();
+        }
+        if (tipsDialog != null) {
+            AlertDialog dialog = tipsDialog;
+            tipsDialog = null;
+            dialog.dismiss();
         }
         if (choiceDialog != null) {
             AlertDialog dialog = choiceDialog;

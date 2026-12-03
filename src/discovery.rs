@@ -25,10 +25,13 @@ pub struct Advertisement {
 
 impl Advertisement {
     pub fn start(pairing: Pairing) -> Result<Self> {
-        let computer = std::fs::read_to_string("/proc/sys/kernel/hostname")
-            .ok()
+        #[cfg(target_os = "linux")]
+        let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname").ok();
+        #[cfg(windows)]
+        let hostname = std::env::var("COMPUTERNAME").ok();
+        let computer = hostname
             .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| "Linux PC".into());
+            .unwrap_or_else(|| "NoScreen PC".into());
         let computer: String = computer
             .trim()
             .chars()

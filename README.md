@@ -1,6 +1,6 @@
 # NoScreen
 
-Turn an Android phone or Linux computer into a second display for Linux. NoScreen uses a Rust and GPUI desktop app, a native Android receiver, and H.264 video over TLS. It supports Wi-Fi and Android USB connections.
+Turn an Android phone or a spare Linux or Windows computer into a second display. NoScreen uses a Rust and GPUI desktop app, a native Android receiver, and H.264 video over TLS. It supports Wi-Fi and Android USB connections.
 
 ## Install on Linux
 
@@ -57,3 +57,9 @@ cargo test --locked
 ```
 
 `noscreen view -` reads a paired host’s link from standard input.
+
+## Windows and spare computers
+
+See [Windows setup](WINDOWS.md) for the portable host and receiver. Windows Extend shares an active second output, including an output provided by a separately installed virtual display driver.
+
+On a spare notebook, open **Nearby PCs** and pair with the host over Wi-Fi or Ethernet. Enable **Start fullscreen** to use the entire display. On Android, open **Gesture tips** from the home screen or session settings.

@@ -19,6 +19,13 @@ pub struct Identity {
 }
 
 pub fn settings_dir() -> Result<PathBuf> {
+    #[cfg(windows)]
+    let data = std::env::var_os("LOCALAPPDATA")
+        .or_else(|| std::env::var_os("APPDATA"))
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .context("Cannot locate the NoScreen configuration directory")?;
+    #[cfg(target_os = "linux")]
     let data = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())

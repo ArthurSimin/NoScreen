@@ -20,6 +20,8 @@ use noscreen::{
 mod ui;
 
 fn main() -> Result<()> {
+    #[cfg(windows)]
+    noscreen::windows::initialize_dpi();
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("serve") => serve(&args[1..]),
